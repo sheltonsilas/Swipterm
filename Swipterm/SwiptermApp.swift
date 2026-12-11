@@ -146,6 +146,7 @@ final class AbacusChatModel: ObservableObject {
     @Published var busy = false
     @Published var activity = ""
     @Published var needsSetup = true
+    @Published var cliInstalled: Bool?
 
     private let services: AppServices
     private var hasConversation = false
@@ -172,6 +173,34 @@ final class AbacusChatModel: ObservableObject {
         guard !prompt.isEmpty, !busy else { return }
         messages.append(Message(isUser: true, text: prompt))
         run("exec abacusai \(hasConversation ? "-c -p" : "-p") \(Self.quote(prompt))", showPrompt: false)
+    }
+
+    /// Check whether the CLI is already inside the guest.
+    func probeCLI() {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                if self.services.system.state != .running {
+                    try await self.services.system.waitUntilRunning()
+                }
+                let handle = try await self.services.system.openSession(
+                    columns: 80,
+                    rows: 24,
+                    workingDirectory: nil,
+                    command: "sh -c 'command -v abacusai >/dev/null 2>&1 && echo FOUND || echo MISSING'",
+                    environment: [:]
+                )
+                var text = ""
+                while let data = await handle.terminal.read() {
+                    text += String(decoding: data, as: UTF8.self)
+                }
+                handle.terminal.close()
+                _ = await handle.process.termination
+                self.cliInstalled = text.contains("FOUND")
+            } catch {
+                self.cliInstalled = nil
+            }
+        }
     }
 
     /// Install Node.js and the Abacus CLI inside the Alpine container.
@@ -220,6 +249,9 @@ final class AbacusChatModel: ObservableObject {
                 _ = await handle.process.termination
                 if command.contains("abacusai") {
                     self.hasConversation = true
+                }
+                if command.contains("apk add") {
+                    self.probeCLI()
                 }
                 if self.messages[index].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.messages[index].text = "(no output)"
@@ -291,6 +323,19 @@ struct AbacusChatView: View {
                             withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                         }
                     }
+                }
+                if model.cliInstalled == false, !model.busy {
+                    HStack(spacing: 10) {
+                        Text("The Abacus CLI is not installed in Alpine.")
+                            .font(.footnote)
+                        Spacer()
+                        Button("Install") { model.installCLI() }
+                            .font(.footnote.bold())
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.yellow.opacity(0.15))
                 }
                 if model.busy {
                     HStack(spacing: 8) {
@@ -385,6 +430,7 @@ struct AbacusChatView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .task { model.probeCLI() }
     }
 
     private func send() {
