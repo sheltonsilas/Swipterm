@@ -1,0 +1,78 @@
+name: Unsigned IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          ls /Applications | grep -i xcode || true
+
+      - name: Pick newest stable Xcode
+        run: |
+          set -euo pipefail
+          BEST=""
+          BESTVER=""
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            [ -L "$app" ] && continue
+            VER=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/version.plist" 2>/dev/null || echo 0)
+            if [ -z "$BESTVER" ] || [ "$(printf '%s\n%s\n' "$BESTVER" "$VER" | sort -V | tail -1)" = "$VER" ]; then
+              BEST="$app"; BESTVER="$VER"
+            fi
+          done
+          if [ -n "$BEST" ]; then
+            echo "DEVELOPER_DIR=$BEST/Contents/Developer" >> "$GITHUB_ENV"
+            echo "Using $BEST"
+          fi
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Swipterm.xcodeproj \
+            -scheme Swipterm \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/AbacusPad.xcarchive \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SWIPTERM_BUILD_CONDITION=SIDELOAD \
+            PRODUCT_BUNDLE_IDENTIFIER=com.sheltonsilas.abacuspad \
+            MARKETING_VERSION=1.0 \
+            CURRENT_PROJECT_VERSION=1
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/AbacusPad.xcarchive/Products/Applications/Swipterm.app"
+          ls -la build/AbacusPad.xcarchive/Products/Applications/
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          PLIST=build/Payload/Swipterm.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AbacusPad" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string AbacusPad" "$PLIST"
+          rm -rf build/Payload/Swipterm.app/_CodeSignature
+          cd build
+          ditto -c -k --sequesterRsrc --keepParent Payload AbacusPad-unsigned.ipa
+          ls -lh AbacusPad-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbacusPad-unsigned-ipa
+          path: build/AbacusPad-unsigned.ipa
+          if-no-files-found: error
