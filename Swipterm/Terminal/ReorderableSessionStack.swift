@@ -12,34 +12,7 @@ struct ReorderableSessionStack<Content: View>: View {
 
     var body: some View {
         WithPerceptionTracking {
-            if #available(iOS 27.0, *) {
-                let container = stack {
-                    ForEach(sessionManager.sessions, content: content)
-                        .reorderable()
-                }
-                .reorderContainer(for: TerminalSession.self) { difference in
-                    switch difference.destination.position {
-                    case let .before(id):
-                        sessionManager.moveSessions(difference.sources, before: id)
-                    case .end:
-                        sessionManager.moveSessions(difference.sources, before: nil)
-                    }
-                }
-                if let edgeScroller {
-                    container.onDropSessionUpdated { drop in
-                        switch drop.phase {
-                        case .entering, .active:
-                            if drop.localSession != nil {
-                                edgeScroller.update(at: drop.location)
-                            }
-                        default:
-                            edgeScroller.stop()
-                        }
-                    }
-                } else {
-                    container
-                }
-            } else if #available(iOS 16, *) {
+            if #available(iOS 16, *) {
                 if let edgeScroller {
                     stack {
                         ForEach(sessionManager.sessions) { session in

@@ -558,11 +558,7 @@ private final class WindowCornerProbeView: UIView {
 
 private struct HorizontalBarsOnlyModifier: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 27.1, *) {
-            content.toolbarVerticalBehavior(.disabled)
-        } else {
-            content
-        }
+        content
     }
 }
 

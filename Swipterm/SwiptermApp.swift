@@ -1,5 +1,7 @@
+import Combine
 import Perception
 import SwiftUI
+import SwiptermKit
 
 @main
 enum SwiptermMain {
@@ -252,6 +254,7 @@ final class AbacusChatModel: ObservableObject {
     }
 }
 
+@MainActor
 struct AbacusChatView: View {
     let services: AppServices
     let sessionManager: TerminalSessionManager
