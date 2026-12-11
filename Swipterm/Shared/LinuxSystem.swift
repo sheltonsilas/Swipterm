@@ -316,7 +316,8 @@ final class LinuxSystem {
         columns: UInt16,
         rows: UInt16,
         workingDirectory: String? = nil,
-        command: String? = nil
+        command: String? = nil,
+        environment: [String: String] = [:]
     ) async throws -> SessionHandle {
         guard let runtime, state == .running else {
             throw LinuxError.ESRCH
@@ -335,7 +336,7 @@ final class LinuxSystem {
                     "TZ": TimeZone.current.identifier,
                     "BROWSER": "/run/host-bin/xdg-open",
                     "WAYLAND_DISPLAY": "/run/host/wayland-0",
-                ]
+                ].merging(environment) { _, new in new }
             )
             return SessionHandle(terminal: terminal, process: process)
         } catch {
